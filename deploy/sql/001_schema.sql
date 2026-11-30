@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS hz_corretores (
     KEY idx_avulso_ativo (is_avulso, ativo, rodizio_peso)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Evolução retrocompatível: arquivamento em vez de DELETE (prova histórica).
+ALTER TABLE hz_imoveis ADD COLUMN IF NOT EXISTS arquivado_em DATETIME NULL AFTER ativo;
+ALTER TABLE hz_imoveis ADD COLUMN IF NOT EXISTS arquivado_motivo VARCHAR(160) NULL AFTER arquivado_em;
+
 CREATE TABLE IF NOT EXISTS hz_imoveis (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     orulo_id VARCHAR(64) NOT NULL COMMENT 'ID único do empreendimento na API Órulo',
@@ -74,6 +78,10 @@ CREATE TABLE IF NOT EXISTS hz_imoveis (
     orulo_updated_at DATETIME NULL,
     conteudo_hash CHAR(64) NOT NULL COMMENT 'SHA-256 do payload normalizado da Órulo',
     ativo TINYINT(1) NOT NULL DEFAULT 1,
+    arquivado_em DATETIME NULL COMMENT 'Removido na Órulo: ativo=0 e dados preservados (retenção >= 5 anos)',
+    arquivado_motivo VARCHAR(160) NULL,
+    arquivado_em DATETIME NULL COMMENT 'Removido na Órulo: ativo=0 e dados preservados (retenção >= 5 anos)',
+    arquivado_motivo VARCHAR(160) NULL,
     atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
