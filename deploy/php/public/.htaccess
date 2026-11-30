@@ -1,0 +1,44 @@
+# ============================================================================
+# Houzez V2 (v2.houzez.com.br) — LiteSpeed / DirectAdmin CloudLinux
+# ============================================================================
+
+Options -Indexes +FollowSymLinks
+DirectoryIndex index.php
+
+# 1. Proteção de homologação (use Aba 3 do hz-painel.php para criar .htpasswd ou liberar Produção)
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+# Descomente após gerar /home/houzez/domains/v2.houzez.com.br/.htpasswd na Aba 3 do hz-painel.php:
+# <IfModule mod_auth_basic.c>
+#     AuthType Basic
+#     AuthName "Houzez V2 - Ambiente Restrito"
+#     AuthUserFile /home/houzez/domains/v2.houzez.com.br/.htpasswd
+#     Require valid-user
+# </IfModule>
+
+# 2. Cache de ativos estáticos no LiteSpeed
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 1 year"
+    ExpiresByType application/javascript "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType font/woff2 "access plus 1 year"
+</IfModule>
+
+# 3. Regras 301 WordPress -> V2 + Front Controller PHP 8.5
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^property/([a-zA-Z0-9\-]+)/?$ /imovel/$1 [R=301,L,NC]
+    RewriteRule ^property-city/([a-zA-Z0-9\-]+)/?$ /imoveis/$1 [R=301,L,NC]
+    RewriteRule ^property-type/([a-zA-Z0-9\-]+)/?$ /imoveis?tipologia=$1 [R=301,L,NC,QSA]
+
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [L]
+</IfModule>

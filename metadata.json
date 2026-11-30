@@ -1,0 +1,8 @@
+{
+  "name": "RX1 - Houzez V2 — Portal Imobiliário \u0026 Arquitetura DirectAdmin",
+  "description": "Portal imobiliário Houzez V2 com Mapa POS geoespacial, atribuição de corretor por CRECI (cookie 15 dias), JSON-LD Rich Results, blocos LLM e blueprint completo PHP 8.5 + Redis + MariaDB 10.11 + Cron Órulo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

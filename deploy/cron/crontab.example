@@ -1,0 +1,8 @@
+# Crontab DirectAdmin (CloudLinux Python 3.9.25)
+# Evita concorrência com lock no Redis e protege I/O de disco (5 MB/s)
+
+# Sync incremental Órulo a cada 2 horas (fora de horário de pico)
+15 */2 * * * /home/SEU_USUARIO/virtualenv/houzez_cron/3.9/bin/python /home/SEU_USUARIO/domains/houzez.com.br/deploy/cron/orulo_importer.py --delta --warm-cache >> /home/SEU_USUARIO/logs/orulo_delta.log 2>&1
+
+# Auditoria completa diária de madrugada (03:40) + atualização do mapa 301 no Redis
+40 3 * * * /home/SEU_USUARIO/virtualenv/houzez_cron/3.9/bin/python /home/SEU_USUARIO/domains/houzez.com.br/deploy/cron/orulo_importer.py --full --sync-redirects --warm-cache >> /home/SEU_USUARIO/logs/orulo_full.log 2>&1

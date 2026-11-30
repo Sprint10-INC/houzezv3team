@@ -1,0 +1,7 @@
+# Bloqueia acesso público via navegador a arquivos ocultos (.env, .git) e scripts auxiliares
+<FilesMatch "^\.|\.py$|\.sql$|\.log$">
+    Require all denied
+</FilesMatch>
+
+# Impede listagem de pastas sem index
+Options -Indexes
