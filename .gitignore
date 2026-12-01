@@ -6,3 +6,21 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# --- Credenciais que nunca podem ser versionadas ---
+.htpasswd
+**/.htpasswd
+*.pem
+*.key
+
+# --- Pacotes de deploy (contêm hz_v2_core/.env com credenciais reais) ---
+deploy/*.zip
+*.zip
+
+# --- Artefatos de ferramenta / build ---
+.aistudio/
+.vscode/
+.freebuff/
+.cloud-attachments/
+.hz-write-probe.txt
+*.bak

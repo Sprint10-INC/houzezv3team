@@ -1,6 +1,0 @@
-{
-  "summary":  "Plano de arquitetura e UX para a sub-rotina de busca territorial hierárquica (Estado, Cidade, Zona, Distrito, Bairro, Rua e CEP/Faixa de CEP) integrada ao Portal React, sub-rotina PHP 8.5, API JSON, schema MariaDB e instalador hz-painel.php do Houzez V2.",
-  "updatedAt":  "2026-11-21T11:45:35.085990971Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
