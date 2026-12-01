@@ -550,41 +550,121 @@ function hz_get_orulo_token(array $env, ?Redis $redis, bool $refresh = false): ?
     return null;
 }
 
-function hz_fetch_orulo_media(array $env, ?Redis $redis, string &$tok, string $baseUrl, string $listKey): array {
-    $variants = [
-        'dimensions[]=2280x1800&dimensions[]=1024x1024&dimensions[]=520x280',
-        'dimensions[]=1024x1024&dimensions[]=520x280',
-        '',
-    ];
-    $activeQs = null;
+/**
+ * Dispara a fila de fotos (hz-fotos-sync.php) sem esperar a resposta.
+ *
+ * Única implementação: o importador e a própria fila usam esta função, então
+ * cabeçalho, Basic Auth, timeout curto e fallback sem cURL não se repetem.
+ */
+function hz_fotos_kick(string $baseUrl, array $env, int $lote = 4, int $pausa = 900, bool $inicio = false, int $paginas = 2): bool
+{
+    $url = $baseUrl . '/hz-fotos-sync.php?k=hzfotos-v3&lote=' . max(1, min(10, $lote))
+        . '&pausa=' . max(0, min(5000, $pausa)) . '&paginas=' . max(1, min(3, $paginas))
+        . ($inicio ? '&inicio=1' : '');
+    $host = (string) (parse_url($url, PHP_URL_HOST) ?: '');
+    $path = (string) (parse_url($url, PHP_URL_PATH) ?: '/') . '?' . (string) (parse_url($url, PHP_URL_QUERY) ?: '');
+    $headers = ['Host: ' . $host];
+    $user = trim((string) ($env['HZ_BASIC_USER'] ?? ''));
+    if ($user !== '') {
+        $headers[] = 'Authorization: Basic ' . base64_encode($user . ':' . (string) ($env['HZ_BASIC_PASS'] ?? ''));
+    }
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_TIMEOUT_MS => 900,
+            CURLOPT_CONNECTTIMEOUT_MS => 700,
+            CURLOPT_NOSIGNAL => true,
+        ]);
+        curl_exec($ch);
+        curl_close($ch);
+        return true;
+    }
+    $port = (int) (parse_url($url, PHP_URL_PORT) ?: 443);
+    $fp = @fsockopen('ssl://' . $host, $port, $errno, $errstr, 1.0);
+    if (!$fp) {
+        return false;
+    }
+    fwrite($fp, "GET {$path} HTTP/1.0\r\n" . implode("\r\n", $headers) . "\r\nConnection: Close\r\n\r\n");
+    fclose($fp);
+    return true;
+}
+
+/**
+ * Lista de mídia da Orulo com paginação LIMITADA.
+ *
+ * Cada chamada pede no máximo $maxPages páginas (padrão 2), em vez de varrer
+ * até 15 — o objetivo é não bloquear a API. Quando $cursorKey é informado e há
+ * Redis, a próxima página fica guardada ali, então uma lista longa avança um
+ * pouco a cada rodada em vez de recomeçar sempre da página 1.
+ *
+ * @return array<int, mixed> itens já concatenados das páginas lidas
+ */
+function hz_fetch_orulo_media(array $env, ?Redis $redis, string &$tok, string $baseUrl, string $listKey, int $maxPages = 2, string $cursorKey = ''): array {
+    $maxPages = max(1, min(5, $maxPages));
+    $teto = 15; // trava antiga: nunca passar disso, mesmo se total_pages mentir
+
+    $startPage = 1;
+    if ($cursorKey !== '' && $redis !== null) {
+        try {
+            $startPage = max(1, (int) $redis->get($cursorKey));
+        } catch (Throwable) {
+        }
+    }
+
+    $activeQs = '';
     $firstData = null;
-    foreach ($variants as $qs) {
-        $url = $qs !== '' ? ($baseUrl . '?' . $qs) : $baseUrl;
-        $res = hz_http_request('GET', $url, ['Authorization: Bearer ' . $tok], null, 8);
+    if ($startPage === 1) {
+        // Só na primeira página vale negociar dimensões (as seguintes herdam).
+        foreach (['dimensions[]=2280x1800&dimensions[]=1024x1024&dimensions[]=520x280', 'dimensions[]=1024x1024&dimensions[]=520x280', ''] as $qs) {
+            $url = $qs !== '' ? ($baseUrl . '?' . $qs) : $baseUrl;
+            $res = hz_http_request('GET', $url, ['Authorization: Bearer ' . $tok], null, 8);
+            if ($res['code'] === 401) {
+                $newTok = hz_get_orulo_token($env, $redis, true);
+                if ($newTok) {
+                    $tok = $newTok;
+                    $res = hz_http_request('GET', $url, ['Authorization: Bearer ' . $tok], null, 8);
+                }
+            }
+            if ($res['code'] >= 200 && $res['code'] < 300) {
+                $decoded = json_decode($res['body'], true);
+                if (is_array($decoded)) {
+                    $activeQs = $qs;
+                    $firstData = $decoded;
+                    break;
+                }
+            }
+            if (!in_array($res['code'], [400, 422], true)) {
+                break;
+            }
+        }
+    } else {
+        // Retomada: sem parâmetros de dimensão (só a página).
+        $res = hz_http_request('GET', $baseUrl . '?page=' . $startPage, ['Authorization: Bearer ' . $tok], null, 8);
         if ($res['code'] === 401) {
             $newTok = hz_get_orulo_token($env, $redis, true);
             if ($newTok) {
                 $tok = $newTok;
-                $res = hz_http_request('GET', $url, ['Authorization: Bearer ' . $tok], null, 8);
+                $res = hz_http_request('GET', $baseUrl . '?page=' . $startPage, ['Authorization: Bearer ' . $tok], null, 8);
             }
         }
         if ($res['code'] >= 200 && $res['code'] < 300) {
             $decoded = json_decode($res['body'], true);
             if (is_array($decoded)) {
-                $activeQs = $qs;
                 $firstData = $decoded;
-                break;
             }
-        }
-        if (!in_array($res['code'], [400, 422], true)) {
-            break;
         }
     }
     if (!is_array($firstData)) {
         return [];
     }
-    $items = is_array($firstData[$listKey] ?? null) ? $firstData[$listKey] : (array_is_list($firstData) ? $firstData : []);
-    $totalPg = (int) ($firstData['total_pages'] ?? 1);
+
+    $extrai = static function (array $data) use ($listKey): array {
+        return is_array($data[$listKey] ?? null) ? $data[$listKey] : (array_is_list($data) ? $data : []);
+    };
+    $items = $extrai($firstData);
+    $totalPg = max(1, min($teto, (int) ($firstData['total_pages'] ?? 1)));
     $seenU = [];
     foreach ($items as $it) {
         $u = hz_extract_img_url($it);
@@ -592,18 +672,24 @@ function hz_fetch_orulo_media(array $env, ?Redis $redis, string &$tok, string $b
             $seenU[$u] = true;
         }
     }
-    for ($pg = 2; $pg <= min($totalPg, 15); $pg++) {
+
+    $lastPage = $startPage;
+    $esgotou = false;
+    for ($pg = $startPage + 1; $pg <= min($totalPg, $startPage + $maxPages - 1); $pg++) {
         $qs = $activeQs !== '' ? ($activeQs . '&page=' . $pg) : ('page=' . $pg);
         $res = hz_http_request('GET', $baseUrl . '?' . $qs, ['Authorization: Bearer ' . $tok], null, 8);
         if ($res['code'] < 200 || $res['code'] >= 300) {
+            $esgotou = true;
             break;
         }
         $pdata = json_decode($res['body'], true);
         if (!is_array($pdata)) {
+            $esgotou = true;
             break;
         }
-        $pItems = is_array($pdata[$listKey] ?? null) ? $pdata[$listKey] : (array_is_list($pdata) ? $pdata : []);
-        if (empty($pItems)) {
+        $pItems = $extrai($pdata);
+        if ($pItems === []) {
+            $esgotou = true;
             break;
         }
         $addedNew = 0;
@@ -615,14 +701,36 @@ function hz_fetch_orulo_media(array $env, ?Redis $redis, string &$tok, string $b
             }
             $items[] = $it;
         }
+        $lastPage = $pg;
         if ($addedNew === 0) {
+            // Página repetida: a lista acabou de verdade, não insistir.
+            $esgotou = true;
             break;
         }
     }
+
+    if ($cursorKey !== '' && $redis !== null) {
+        try {
+            $prox = $lastPage + 1;
+            if (!$esgotou && $prox <= $totalPg) {
+                $redis->setex($cursorKey, 604800, (string) $prox);
+            } else {
+                $redis->del($cursorKey);
+            }
+        } catch (Throwable) {
+        }
+    }
+
     return $items;
 }
 
-function hz_sync_building_photos(PDO $db, ?Redis $redis, array $env, array $im, bool $force = false): array {
+/**
+ * Sincroniza fotos de um empreendimento lendo NO MÁXIMO $maxPages páginas de
+ * cada lista (imagens e plantas) por chamada — nunca as 15 de antes.
+ *
+ * @param int $maxPages páginas por lista nesta rodada (1..3)
+ */
+function hz_sync_building_photos(PDO $db, ?Redis $redis, array $env, array $im, bool $force = false, int $maxPages = 2): array {
     $oid = trim((string) ($im['orulo_id'] ?? ''));
     if ($oid === '' || str_starts_with($oid, 'ORU-')) {
         return [];
@@ -664,17 +772,19 @@ function hz_sync_building_photos(PDO $db, ?Redis $redis, array $env, array $im, 
     foreach ((array) ($det['images'] ?? []) as $img) {
         $addPhoto(hz_extract_img_url($img), empty($collected) ? 'fachada' : 'outro');
     }
-    foreach (hz_fetch_orulo_media($env, $redis, $tok, 'https://www.orulo.com.br/api/v2/buildings/' . rawurlencode($oid) . '/images', 'images') as $img) {
-        $addPhoto(hz_extract_img_url($img), empty($collected) ? 'fachada' : 'outro');
-    }
     foreach ((array) ($det['mockups'] ?? []) as $img) {
         $addPhoto(hz_extract_img_url($img), 'outro');
     }
     foreach ((array) ($det['floor_plans'] ?? []) as $fp) {
         $addPhoto(hz_extract_img_url($fp), 'planta');
     }
-    foreach (hz_fetch_orulo_media($env, $redis, $tok, 'https://www.orulo.com.br/api/v2/buildings/' . rawurlencode($oid) . '/floor_plans', 'floor_plans') as $fp) {
-        $addPhoto(hz_extract_img_url($fp), 'planta');
+    // Listas paginadas: no máximo algumas páginas por chamada, com cursor.
+    foreach (['images' => 'outro', 'floor_plans' => 'planta'] as $lista => $tipoLista) {
+        $urlLista = 'https://www.orulo.com.br/api/v2/buildings/' . rawurlencode($oid) . '/' . $lista;
+        $cursor = 'hz:orulo:fotos_pg:' . $oid . ':' . $lista;
+        foreach (hz_fetch_orulo_media($env, $redis, $tok, $urlLista, $lista, $maxPages, $cursor) as $midia) {
+            $addPhoto(hz_extract_img_url($midia), empty($collected) ? 'fachada' : $tipoLista);
+        }
     }
     if ($redis) {
         try {
@@ -686,9 +796,27 @@ function hz_sync_building_photos(PDO $db, ?Redis $redis, array $env, array $im, 
     }
     $ins = $db->prepare('INSERT IGNORE INTO hz_fotos (imovel_id, orulo_foto_hash, url_original, alt_text, tipo, ordem, is_capa) VALUES (?, ?, ?, ?, ?, ?, ?)');
     $titulo = (string) ($im['titulo'] ?? 'Empreendimento');
+    // Continua a numeração das fotos já existentes (o import gravou a capa em 0).
+    $baseOrdem = 0;
+    try {
+        $stMax = $db->prepare('SELECT COALESCE(MAX(ordem), -1) + 1 FROM hz_fotos WHERE imovel_id = ?');
+        $stMax->execute([(int) $im['id']]);
+        $baseOrdem = (int) $stMax->fetchColumn();
+    } catch (Throwable) {
+    }
     foreach ($collected as $idx => $entry) {
         $u = substr($entry['url'], 0, 510);
-        $ins->execute([(int) $im['id'], sha1($u), $u, substr($titulo . ' — Foto ' . ($idx + 1), 0, 220), $entry['tipo'], $idx, $idx === 0 ? 1 : 0]);
+        $ins->execute([(int) $im['id'], sha1($u), $u, substr($titulo . ' — Foto ' . ($baseOrdem + $idx + 1), 0, 220), $entry['tipo'], $baseOrdem + $idx, 0]);
+    }
+    // Uma única capa por imóvel: aqui, e não em cada chamador.
+    try {
+        $stCapa = $db->prepare('SELECT id FROM hz_fotos WHERE imovel_id = ? ORDER BY is_capa DESC, ordem ASC, id ASC LIMIT 1');
+        $stCapa->execute([(int) $im['id']]);
+        $capaId = (int) $stCapa->fetchColumn();
+        if ($capaId > 0) {
+            $db->prepare('UPDATE hz_fotos SET is_capa = (id = ?) WHERE imovel_id = ?')->execute([$capaId, (int) $im['id']]);
+        }
+    } catch (Throwable) {
     }
     $fst = $db->prepare('SELECT * FROM hz_fotos WHERE imovel_id = ? ORDER BY is_capa DESC, ordem ASC');
     $fst->execute([(int) $im['id']]);

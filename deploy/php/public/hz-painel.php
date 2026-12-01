@@ -13,19 +13,22 @@ header('X-Content-Type-Options: nosniff');
 header('Content-Type: text/html; charset=UTF-8');
 
 const HZ_DEFAULT_CFG = [
-    'subdominio'        => 'v2.houzez.com.br',
-    'da_user'           => 'houzez',
-    'public_path'       => '/home/houzez/domains/v2.houzez.com.br/public_html',
-    'painel_pass'       => 'TrocarAntesDeSubir#2026',
-    'basic_user'        => 'houzez_v2',
-    'basic_pass'        => 'PreviewV2#2026',
-    'db_name'           => 'houzez_v2',
-    'db_user'           => 'houzez_v2user',
+    'subdominio'        => 'v3.houzez.com.br',
+    'da_user'           => 'v3houzez',
+    'public_path'       => '/home/v3houzez/domains/v3.houzez.com.br/public_html',
+    // Sem senha no codigo: vem de HZ_PAINEL_PASS no hz_v2_core/.env.
+    'painel_pass'       => '',
+    'basic_user'        => 'v3houzez',
+    // Sem senha no codigo: vem de HZ_BASIC_PASS no hz_v2_core/.env.
+    'basic_pass'        => '',
+    'db_name'           => 'v3houzez_v3team',
+    'db_user'           => 'v3houzez_v3team',
+    // Sem senha no codigo: vem de DB_PASS no hz_v2_core/.env.
     'db_pass'           => '',
     'db_socket'         => '/var/lib/mysql/mysql.sock',
     'redis_host'        => '127.0.0.1',
     'redis_port'        => '6379',
-    'redis_socket'      => '/home/houzez/.redis/redis.sock',
+    'redis_socket'      => '/home/v3houzez/.redis/redis.sock',
     'orulo_client_id'   => '',
     'orulo_secret'      => '',
     'avulso_nome'       => 'Ricardo José Berardinelli',
@@ -60,6 +63,16 @@ function hz_load_env(): array {
             $env[$lk] = $val;
             if ($lk === 'orulo_client_secret') {
                 $env['orulo_secret'] = $val;
+            }
+            // Chaves usadas pela fila de fotos tambem alimentam o Basic Auth do painel.
+            if ($lk === 'hz_basic_user') {
+                $env['basic_user'] = $val;
+            }
+            if ($lk === 'hz_basic_pass') {
+                $env['basic_pass'] = $val;
+            }
+            if ($lk === 'hz_painel_pass') {
+                $env['painel_pass'] = $val;
             }
         }
     }
@@ -105,9 +118,10 @@ if (isset($_GET['logout'])) {
 }
 
 $authError = '';
+$painelPassEsperada = (string) (hz_load_env()['painel_pass'] ?? '');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'login') {
     $passInput = (string) ($_POST['painel_pass'] ?? '');
-    if (hash_equals(HZ_DEFAULT_CFG['painel_pass'], $passInput)) {
+    if ($painelPassEsperada !== '' && hash_equals($painelPassEsperada, $passInput)) {
         $_SESSION['hz_painel_auth'] = true;
         header('Location: hz-painel.php');
         exit;
@@ -121,6 +135,9 @@ if (empty($_SESSION['hz_painel_auth'])) {
     echo '<form method="post"><input type="hidden" name="action" value="login"><h1>Houzez V2 · Deploy DirectAdmin</h1><p>Subdomínio protegido: ' . hz_h(HZ_DEFAULT_CFG['subdominio']) . '</p>';
     if ($authError !== '') {
         echo '<div class="err">' . hz_h($authError) . '</div>';
+    }
+    if ($painelPassEsperada === '') {
+        echo '<div class="err">Nenhuma senha configurada. Defina <code>HZ_PAINEL_PASS</code> no <code>hz_v2_core/.env</code> para liberar o painel.</div>';
     }
     echo '<input type="password" name="painel_pass" placeholder="Senha do hz-painel.php" required autofocus><button type="submit">Acessar Painel Gráfico</button></form></body></html>';
     exit;
@@ -187,6 +204,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'MASTER_CRECI=' . $q((string) ($cfg['avulso_creci'] ?? 'CRECI 231640-F')),
                 'MASTER_EMAIL=' . $q((string) ($cfg['master_email'] ?? 'berardinelli@creci.org.br')),
                 'MASTER_WHATSAPP=' . $q(preg_replace('/\D+/', '', (string) ($cfg['avulso_whatsapp'] ?? '5511965765090'))),
+                'HZ_BASIC_USER=' . $q((string) ($cfg['basic_user'] ?? '')),
+                'HZ_BASIC_PASS=' . $q((string) ($cfg['basic_pass'] ?? '')),
+                'HZ_PAINEL_PASS=' . $q((string) ($cfg['painel_pass'] ?? '')),
                 'COOKIE_HMAC_SECRET=' . $hmac,
             ]) . "\n";
             file_put_contents(hz_env_file(), $envContent);
@@ -378,6 +398,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $htpasswdPath = dirname(__DIR__) . '/.htpasswd';
             $bUser = trim((string) ($_POST['basic_user'] ?? $cfg['basic_user']));
             $bPass = trim((string) ($_POST['basic_pass'] ?? $cfg['basic_pass']));
+
+            if (!$isProd && ($bUser === '' || $bPass === '')) {
+                // Sem credencial nao se escreve nada: um .htaccess sem Auth abriria o ambiente.
+                throw new RuntimeException('Basic Auth: informe usuario e senha (ou defina HZ_BASIC_USER/HZ_BASIC_PASS no .env) antes de travar o ambiente. Nada foi alterado.');
+            }
 
             if (!$isProd) {
                 $hash = '{SHA}' . base64_encode(sha1($bPass, true));

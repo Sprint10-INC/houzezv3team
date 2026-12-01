@@ -5,20 +5,34 @@
 Options -Indexes +FollowSymLinks
 DirectoryIndex index.php
 
+# Carregar variáveis do .env para o PHP
+SetEnv APP_ENV staging
+SetEnv APP_URL https://v3.houzez.com.br
+# Credenciais NAO ficam aqui: o PHP le hz_v2_core/.env (hz_init_runtime).
+# SetEnv nao eh lido pelo codigo e credencial em .htaccess vaza no repositorio.
+
+# Configurações de Basic Auth (geradas pela Aba 3 do hz-painel.php)
+# Sem <IfModule>: o LiteSpeed nao anuncia mod_auth_basic.c e ignorava o bloco.
+# O .htpasswd fica na raiz do dominio e vem dentro do pacote, para o ambiente
+# funcionar so com a extracao do zip (sem copiar arquivo para fora do docroot).
+AuthType Basic
+AuthName "Houzez V3 - Ambiente Restrito"
+AuthUserFile /home/v3houzez/domains/v3.houzez.com.br/.htpasswd
+Require valid-user
+
+# Bloqueia leitura direta do arquivo de senhas
+<Files ".htpasswd">
+    Require all denied
+</Files>
+SetEnv REDIS_HOST 127.0.0.1
+SetEnv REDIS_PORT 6379
+
 # 1. Proteção de homologação (use Aba 3 do hz-painel.php para criar .htpasswd ou liberar Produção)
 <IfModule mod_headers.c>
     Header always set X-Robots-Tag "noindex, nofollow, noarchive"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
-
-# Descomente após gerar /home/houzez/domains/v2.houzez.com.br/.htpasswd na Aba 3 do hz-painel.php:
-# <IfModule mod_auth_basic.c>
-#     AuthType Basic
-#     AuthName "Houzez V2 - Ambiente Restrito"
-#     AuthUserFile /home/houzez/domains/v2.houzez.com.br/.htpasswd
-#     Require valid-user
-# </IfModule>
 
 # 2. Cache de ativos estáticos no LiteSpeed
 <IfModule mod_expires.c>

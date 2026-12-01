@@ -6,7 +6,11 @@ declare(strict_types=1);
  * Carrega sub-rotinas modulares de ../hz_v2_core/src/*.php para facilitar manutenção.
  */
 
-$coreDir = dirname(__DIR__) . '/hz_v2_core';
+// Localiza a hz_v2_core tanto um nivel acima do docroot (padrao)
+// quanto dentro do proprio docroot (pacotes extraidos no lugar errado).
+$coreDir = is_dir(dirname(__DIR__) . '/hz_v2_core/src')
+    ? dirname(__DIR__) . '/hz_v2_core'
+    : __DIR__ . '/hz_v2_core';
 $srcDir = $coreDir . '/src';
 
 foreach ([

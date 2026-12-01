@@ -1,0 +1,107 @@
+HOUZEZ V3 — v3.houzez.com.br
+Instalação que SOBRESCREVE de verdade (sem depender de checkbox do File Manager)
+===============================================================================
+
+POR QUE MUDOU
+-------------
+O File Manager do DirectAdmin pulou os arquivos que já existiam, então o
+public_html continuou com o index.php e o hz-painel.php da v2 (o painel mostrava
+"v2.houzez.com.br"). Neste pacote a sobrescrita é feita pelo PRÓPRIO PHP:
+o hz-instalar.php abre o zip no servidor e grava por cima, e no fim confere
+md5 de cada arquivo. Se algo não bater, ele avisa em vez de fingir que deu certo.
+
+ARQUIVOS QUE VOCÊ VAI ENVIAR (2 arquivos, nomes novos, sem conflito)
+-------------------------------------------------------------------
+1. houzez-v3-instalador-auto.zip      (o pacote)
+2. hz-instalar.php                    (o instalador)
+
+PASSO A PASSO
+-------------
+1) DirectAdmin > File Manager > /domains/v3.houzez.com.br/public_html
+   Envie os DOIS arquivos acima (Upload). Não é preciso marcar nada.
+
+2) Abra no navegador:
+   https://v3.houzez.com.br/hz-instalar.php?k=hzinstalar-v3
+
+   Se o Basic Auth pedir login, use o usuário e senha do .htpasswd
+   (v3houzez / a senha combinada).
+
+3) Leia o relatório. Precisa terminar com:
+      OK: todos os arquivos do pacote estao em disco, sobrescritos de verdade.
+   Cada linha [ok] é um md5 que confere. Qualquer [DIF] ou [FALTA] é permissão
+   de escrita ou upload incompleto — me mande o texto que eu corrijo.
+
+   O instalador também grava hz_v2_core/BUILD.txt com data, md5 e lista dos
+   arquivos. É a prova de que a sobrescrita aconteceu.
+
+4) Confira o ambiente:
+   https://v3.houzez.com.br/hz-diag.php?k=hzdiag-v3
+   Deve mostrar o bloco BUILD com index.php/hz-painel.php/hz-fotos-sync.php
+   recentes, o BUILD.txt, as 6 tabelas, e "colunas_de_fila" (pode aparecer
+   AUSENTES antes da primeira rodada de fotos — normal).
+
+5) Painel (agora v3):
+   https://v3.houzez.com.br/hz-painel.php
+   O topo deve dizer "Subdomínio protegido: v3.houzez.com.br".
+
+6) Credenciais Órulo no .env:
+   O instalador NUNCA apaga o .env que já existe: ele mantém as chaves antigas
+   (inclusive ORULO_CLIENT_ID/SECRET que você colou) e só acrescenta as novas.
+   Se ainda não colou, use o painel (aba Órulo) ou o File Manager em
+   hz_v2_core/.env.
+
+7) Importar (o dry roda sem gravar nada):
+   https://v3.houzez.com.br/hz-import-orulo.php?k=hzimport-v3&dry=1&n=5
+   Depois o catálogo de teste:
+   https://v3.houzez.com.br/hz-import-orulo.php?k=hzimport-v3&n=100
+
+MIDIA: 1 FOTO AGORA, O RESTO EM SEGUNDO PLANO
+---------------------------------------------
+O importador grava apenas a CAPA (fachada) de cada empreendimento — igual ao
+site principal em WordPress. Na mesma hora ele dispara a fila
+hz-fotos-sync.php, que busca as demais fotos de 4 imóveis por vez, com 0,9s
+de pausa entre eles, e reagenda a si mesma até varrer o catálogo. Não precisa
+cron, nem aba aberta.
+
+Cada imóvel custa poucas chamadas por rodada: o detalhe + no máximo 2 páginas
+de imagens + no máximo 2 de plantas (nunca as 15 de antes). Se a lista for
+longa, ela continua da página onde parou na rodada seguinte, por um cursor no
+Redis, e aquele imóvel volta à fila em cerca de 1 hora em vez de 6.
+
+Acompanhar a fila (só leitura):
+   https://v3.houzez.com.br/hz-fotos-sync.php?k=hzfotos-v3&status=1
+Reiniciar/continuar a fila:
+   https://v3.houzez.com.br/hz-fotos-sync.php?k=hzfotos-v3&inicio=1
+Mais devagar (menos carga na API):
+   ...&k=hzfotos-v3&inicio=1&lote=2&pausa=1500&paginas=1
+(paginas = páginas de imagens por lista, por imóvel, por rodada: 1 a 3; padrão 2)
+
+Cada imóvel é revisitado só depois de 6 horas (ou ~1 hora, se ainda faltavam
+páginas), então a fila sempre anda e nunca entra em laço.
+
+LIMPEZA
+-------
+Quando estiver tudo certo, apague o zip e o instalador:
+   https://v3.houzez.com.br/hz-instalar.php?k=hzinstalar-v3&apagar=1
+(ou simplesmente apague os dois pelo File Manager)
+
+CONTEÚDO DO PACOTE
+------------------
+public_html/index.php              Front controller PHP 8.5
+public_html/hz-painel.php          Painel v3 (subdomínio correto)
+public_html/hz-diag.php            Diagnóstico read-only (?k=hzdiag-v3)
+public_html/hz-import-orulo.php    Importador Órulo (?k=hzimport-v3)
+public_html/hz-fotos-sync.php      Fila de fotos em segundo plano (?k=hzfotos-v3)
+public_html/hz-instalar.php        Este instalador (?k=hzinstalar-v3)
+public_html/.htaccess              Basic Auth + noindex + 301 + front controller
+hz_v2_core/.env.example            Modelo de ambiente (o zip NAO leva .env)
+hz_v2_core/src/*.php               Sub-rotinas
+hz_v2_core/sql/001_schema.sql      Schema (já importado no phpMyAdmin)
+hz_v2_core/cron/                   Importador Python de referência
+.htpasswd                          Senha do Basic Auth (raiz do domínio)
+
+ORDEM DE SEGURANÇA
+------------------
+Sem Basic Auth correto o site não abre; noindex em todas as respostas; o
+WordPress de produção em houzez.com.br não é tocado — tudo vive em
+/home/v3houzez/domains/v3.houzez.com.br.
